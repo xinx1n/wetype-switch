@@ -1,0 +1,6 @@
+.DS_Store
+/original/
+/.original.tmp/
+/build/
+/private/
+*.log
