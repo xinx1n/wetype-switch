@@ -83,7 +83,7 @@
 
 - `InputController.recognizedEvents:` 返回 `0x1402`，包含 `flagsChanged`、`keyDown` 和鼠标按下。
 - 原生 `_handleShiftSwitch` 不区分左右 Shift，最后走 toggle。
-- 补丁在 `handleEvent` 入口用 `__weak id gLastController` 记录最近一次收到事件的 `InputController`（供外部命令通道复用），返回后读取 `GlobalSetting.isASCIIMode`，和目标不一致时调用 `-[InputController changeInputMode]`（内部转到 `AppDelegate.changeInputMode`，读的也是 `GlobalSetting + 0x38`）。
+- 补丁在 `handleEvent` 入口用 `__weak id gLastController` 记录最近一次收到事件的 `InputController`（供外部命令通道复用），返回后读取 `GlobalSetting.isASCIIMode`，和目标不一致时先调用标准 IMKit 方法 `-[InputController commitComposition:]` 提交当前未选字并关闭候选框，再调用 `-[InputController changeInputMode]`（内部转到 `AppDelegate.changeInputMode`，读的也是 `GlobalSetting + 0x38`）。
 
 补丁的按键判定：
 

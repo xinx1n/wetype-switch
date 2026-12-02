@@ -50,6 +50,7 @@ static BOOL gNativeToggle = NO;
 }
 - (BOOL)handleEvent:(id)event client:(id)client;
 - (void)changeInputMode;
+- (void)commitComposition:(id)sender;
 @end
 
 @interface MockEvent : NSObject
@@ -73,8 +74,15 @@ static BOOL gNativeToggle = NO;
     return YES;
 }
 
+static int gCommitCount = 0;
+
 - (void)changeInputMode {
     gSetting->isASCIIMode ^= 1;
+}
+
+- (void)commitComposition:(id)sender {
+    (void)sender;
+    gCommitCount++;
 }
 
 @end
@@ -337,9 +345,19 @@ int main(int argc, char **argv) {
 
         gNativeToggle = NO;
         gSetting->isASCIIMode = 0;
+        gCommitCount = 0;
         tap(controller, 60);
         expectMode(YES, "right shift to English");
         expectTip(YES, "right shift to English");
+        if (gCommitCount != 1) {
+            fprintf(stderr,
+                    "FAIL commitComposition on mode switch: expected=1 "
+                    "actual=%d\n",
+                    gCommitCount);
+            gFailures++;
+        } else {
+            printf("ok commitComposition on mode switch: %d\n", gCommitCount);
+        }
         tap(controller, 60);
         expectMode(YES, "right shift stays English");
         expectTip(YES, "right shift repeats tip");

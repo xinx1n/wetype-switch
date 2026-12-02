@@ -456,7 +456,17 @@ static BOOL wtReadASCIIMode(BOOL *ascii) {
     return YES;
 }
 
-static BOOL wtToggleMode(id controller) {
+static void wtCommitComposition(id controller, id client) {
+    SEL selector = @selector(commitComposition:);
+    if (controller == nil || ![controller respondsToSelector:selector]) {
+        return;
+    }
+    typedef void (*WTSendObject)(id, SEL, id);
+    ((WTSendObject)objc_msgSend)(controller, selector, client);
+}
+
+static BOOL wtToggleMode(id controller, id client) {
+    wtCommitComposition(controller, client);
     SEL selector = @selector(changeInputMode);
     id target = controller;
     if (target == nil || ![target respondsToSelector:selector]) {
@@ -503,7 +513,7 @@ static void wtApplyExternalMode(BOOL ascii) {
         wtWriteState(ascii);
         return;
     }
-    BOOL toggled = wtToggleMode(gLastController);
+    BOOL toggled = wtToggleMode(gLastController, nil);
     BOOL final = NO;
     BOOL haveFinal = wtReadASCIIMode(&final);
     if (haveFinal) {
@@ -823,7 +833,7 @@ static BOOL wtHandleEvent(id self, SEL command, NSEvent *event, id client) {
             BOOL final = NO;
             BOOL toggled = NO;
             if (haveAfter && after != gPendingASCII) {
-                toggled = wtToggleMode(self);
+                toggled = wtToggleMode(self, client);
                 haveFinal = wtReadASCIIMode(&final);
                 if (haveFinal) {
                     tipASCII = final;
