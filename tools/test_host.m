@@ -290,6 +290,8 @@ int main(int argc, char **argv) {
                                                            error:NULL];
             NSString *path =
                 [directory stringByAppendingPathComponent:@"command"];
+            NSString *statePath =
+                [directory stringByAppendingPathComponent:@"state/mode"];
             [@"english\n" writeToFile:path
                           atomically:YES
                             encoding:NSUTF8StringEncoding
@@ -297,6 +299,17 @@ int main(int argc, char **argv) {
             [[NSRunLoop currentRunLoop]
                 runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
             expectMode(YES, "command: english");
+            NSString *state =
+                [NSString stringWithContentsOfFile:statePath
+                                          encoding:NSUTF8StringEncoding
+                                             error:NULL];
+            if (![state isEqualToString:@"english\n"]) {
+                fprintf(stderr, "FAIL state after english: got %s\n",
+                        state ? [state UTF8String] : "(null)");
+                gFailures++;
+            } else {
+                printf("ok state after english: english\n");
+            }
             [@"chinese\n" writeToFile:path
                           atomically:YES
                             encoding:NSUTF8StringEncoding
@@ -304,6 +317,16 @@ int main(int argc, char **argv) {
             [[NSRunLoop currentRunLoop]
                 runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
             expectMode(NO, "command: chinese");
+            state = [NSString stringWithContentsOfFile:statePath
+                                              encoding:NSUTF8StringEncoding
+                                                 error:NULL];
+            if (![state isEqualToString:@"chinese\n"]) {
+                fprintf(stderr, "FAIL state after chinese: got %s\n",
+                        state ? [state UTF8String] : "(null)");
+                gFailures++;
+            } else {
+                printf("ok state after chinese: chinese\n");
+            }
             if (gFailures != 0) {
                 fprintf(stderr, "%d test(s) failed\n", gFailures);
                 return 1;

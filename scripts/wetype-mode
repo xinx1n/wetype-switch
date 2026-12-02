@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MODE="${1:-}"
+STATE="$HOME/Library/Application Support/WeTypeSwitch/state/mode"
+
+MODE="${1:-status}"
 case "$MODE" in
+  status)
+    if [[ -r "$STATE" ]] && { [[ -n "${WETYPE_SKIP_PGREP:-}" ]] || pgrep -x WeType.real >/dev/null 2>&1; }; then
+      cat "$STATE"
+      exit 0
+    fi
+    echo "unknown"
+    exit 1
+    ;;
   chinese|zh|cn|0) MODE=chinese ;;
   english|en|1) MODE=english ;;
   *)
-    echo "用法：$(basename "$0") chinese|english" >&2
+    echo "用法：$(basename "$0") chinese|english|status" >&2
     exit 2
     ;;
 esac

@@ -118,7 +118,10 @@ english = right_shift
 ```bash
 wetype-mode english   # 切到英文（支持 english / en / 1）
 wetype-mode chinese   # 切到中文（支持 chinese / zh / cn / 0）
+wetype-mode status    # 查询当前状态（输出 english / chinese / unknown）
 ```
+
+`status` 会校验补丁版微信输入法进程（`WeType.real`）存活并读取状态文件；补丁未加载、已回滚或微信输入法尚未启动时向标准输出打印 `unknown` 并返回退出码 `1`。
 
 > [!TIP]
 > Hammerspoon、Karabiner、Raycast 等 GUI 工具默认的 `PATH` 通常不包含 `/usr/local/bin`，在外部工具中调用时请使用完整路径 `/usr/local/bin/wetype-mode`。如需自定义安装路径，可在执行 `install.sh` / `rollback.sh` 时传入 `WETYPE_CLI=/path/to/wetype-mode`。
@@ -180,6 +183,7 @@ end):start()
 | `com.tencent.inputmethod.wetype` / `com.tencent.WeTypeSettings` 偏好 | `install.sh` 通过 `defaults write` 关闭 Sparkle 自动更新（`SUEnableAutomaticChecks` / `SUAutomaticallyUpdate`），防止补丁被静默覆盖 | 同上（`defaults delete` 恢复默认） |
 | `~/Library/Application Support/WeTypeSwitch/WeTypeSwitch.conf` | 你的个人键位配置（已存在则不覆盖） | 手动删除 |
 | `~/Library/Application Support/WeTypeSwitch/command` | 外部联动命令文件（使用 `wetype-mode` 或外部写入时生成） | 手动删除 |
+| `~/Library/Application Support/WeTypeSwitch/state/mode` | 当前中/英状态（dylib 自动维护，供 `wetype-mode status` 读取） | 手动删除 |
 | `~/Library/Logs/WeTypeSwitch.log*` | 运行调试日志 | 手动删除 |
 
 ---

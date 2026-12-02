@@ -51,6 +51,8 @@ static BOOL gSwizzled = NO;
 static __weak id gLastController = nil;
 static dispatch_source_t gCommandSource = NULL;
 static char gCommandPath[PATH_MAX] = {0};
+static char gStatePath[PATH_MAX] = {0};
+static int gStateASCII = -1;
 
 static int32_t gChineseKeyCode = 56;
 static int32_t gEnglishKeyCode = 60;
@@ -464,6 +466,25 @@ static BOOL wtToggleMode(id controller) {
     return YES;
 }
 
+static void wtWriteState(BOOL ascii) {
+    if (gStatePath[0] == '\0') {
+        return;
+    }
+    if ((int)ascii == gStateASCII) {
+        return;
+    }
+    char temporary[PATH_MAX];
+    snprintf(temporary, sizeof(temporary), "%s.tmp", gStatePath);
+    FILE *file = fopen(temporary, "w");
+    if (file == NULL) {
+        return;
+    }
+    fprintf(file, "%s\n", ascii ? "english" : "chinese");
+    fclose(file);
+    rename(temporary, gStatePath);
+    gStateASCII = (int)ascii;
+}
+
 static void wtApplyExternalMode(BOOL ascii) {
     BOOL current = NO;
     if (!wtReadASCIIMode(&current)) {
@@ -472,11 +493,15 @@ static void wtApplyExternalMode(BOOL ascii) {
     }
     if (current == ascii) {
         wtLog(@"command: already %s", ascii ? "english" : "chinese");
+        wtWriteState(ascii);
         return;
     }
     BOOL toggled = wtToggleMode(gLastController);
     BOOL final = NO;
     BOOL haveFinal = wtReadASCIIMode(&final);
+    if (haveFinal) {
+        wtWriteState(final);
+    }
     wtLog(@"command: target=%d toggled=%d final=%d", ascii, toggled,
           haveFinal ? final : -1);
 }
@@ -535,6 +560,10 @@ static void wtStartCommandWatcher(void) {
              "%s/Library/Application Support/WeTypeSwitch", home);
     mkdir(directory, 0755);
     snprintf(gCommandPath, sizeof(gCommandPath), "%s/command", directory);
+    char stateDirectory[PATH_MAX];
+    snprintf(stateDirectory, sizeof(stateDirectory), "%s/state", directory);
+    mkdir(stateDirectory, 0755);
+    snprintf(gStatePath, sizeof(gStatePath), "%s/mode", stateDirectory);
 
     int descriptor = open(directory, O_EVTONLY);
     if (descriptor < 0) {
@@ -559,6 +588,11 @@ static void wtStartCommandWatcher(void) {
     dispatch_resume(source);
     gCommandSource = source;
     wtLog(@"command: watching %s", gCommandPath);
+
+    BOOL current = NO;
+    if (wtReadASCIIMode(&current)) {
+        wtWriteState(current);
+    }
 }
 
 typedef void (__attribute__((swiftcall)) *WTShowInputModeTipsFn)(
@@ -779,6 +813,7 @@ static BOOL wtHandleEvent(id self, SEL command, NSEvent *event, id client) {
                 haveFinal = wtReadASCIIMode(&final);
                 if (haveFinal) {
                     tipASCII = final;
+                    wtWriteState(final);
                 }
                 wtLog(@"key key=%d target=%d before=%d after=%d toggled=%d "
                       @"final=%d",
@@ -788,12 +823,20 @@ static BOOL wtHandleEvent(id self, SEL command, NSEvent *event, id client) {
                 wtLog(@"key key=%d target=%d before=%d after=%d already",
                       gPendingKeyCode, gPendingASCII, haveBefore ? before : -1,
                       haveAfter ? after : -1);
+                if (haveAfter) {
+                    wtWriteState(after);
+                }
             }
             BOOL tipShown = wtShowInputModeTip(self, tipASCII);
             wtLog(@"tip key=%d ascii=%d shown=%d", gPendingKeyCode, tipASCII,
                   tipShown);
         }
         gPendingValid = NO;
+    } else {
+        BOOL after = NO;
+        if (wtReadASCIIMode(&after)) {
+            wtWriteState(after);
+        }
     }
 
     return result;

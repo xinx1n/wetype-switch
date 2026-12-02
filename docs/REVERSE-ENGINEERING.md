@@ -165,16 +165,19 @@ dylib 启动时按顺序找配置：
 5. `wtApplyExternalMode()` 先读 `GlobalSetting.isASCIIMode`：若已是目标模式，记录 `command: already ...` 后返回；否则调用 `wtToggleMode(gLastController)`。
    - `gLastController` 采用 `__weak` 避免持有已释放的 `InputController`；若为 `nil` 或不响应 `changeInputMode`，`wtToggleMode` 自动回退到 `[NSApp delegate]`。
    - 外部命令切换不主动调用 `Toast.showInputModeTips`，保持静默切换。
+6. 每次模式变化（绑定键切换、外部命令、启动时读取到的初始状态，以及 `handleEvent` 中观测到的其它原生状态变化）都会通过 `wtWriteState()` 原子写入 `~/Library/Application Support/WeTypeSwitch/state/mode`，内容是 `chinese` 或 `english`（带 `gStateASCII` 内存去重，无变化时零磁盘 I/O），供 `wetype-mode status` 查询。
 
 设计取舍与边界：
 
 - `wtStartCommandWatcher()` 仅响应启动后的目录事件，不会在进程刚启动时补执行旧的 `command` 文件。
 - `wtHandleCommandFile()` 读取后不会删除或清空 `command`；由于配置 `WeTypeSwitch.conf` 也在同一目录下，若目录内其它文件发生变更，会再次触发回调并重读现有 `command`。
+- 状态文件放在子目录 `state/` 里：VNODE 只上报目录直接子项的变化，写 `state/mode` 不会反过来触发 `command` 监听；子目录本身在监听启动前创建，也不会产生事件。
 
 配套命令行工具 `scripts/wetype-mode`：
 
 - `install.sh` 默认安装到 `/usr/local/bin/wetype-mode`（可通过 `WETYPE_CLI` 覆盖），`rollback.sh` 同步移除。
 - 接受 `chinese|zh|cn|0` 和 `english|en|1`，先写同目录 `.command.$$` 再 `mv` 到 `command`，保证触发目录 vnode 事件且避免读取到半截内容。
+- `wetype-mode status` 先检查 `WeType.real` 进程存活再读 `state/mode`，输出 `chinese` / `english`；进程未运行或文件不存在时向 stdout 输出 `unknown` 并返回 `1`。
 
 ## 诊断日志
 

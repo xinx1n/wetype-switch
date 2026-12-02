@@ -50,6 +50,21 @@ mkdir -p "$CMD_HOME"
 HOME="$CMD_HOME" WETYPESWITCH_CONFIG="$DEFAULT_CONF" \
   WETYPESWITCH_LOG="$TMP/command.log" \
   DYLD_INSERT_LIBRARIES="$DYLIB" "$TMP/host" command
+STATUS_OUT="$(HOME="$CMD_HOME" WETYPE_SKIP_PGREP=1 "$ROOT/scripts/wetype-mode" status)"
+if [[ "$STATUS_OUT" != "chinese" ]]; then
+  echo "FAIL wetype-mode status: expected chinese, got '$STATUS_OUT'" >&2
+  exit 1
+fi
+echo "ok wetype-mode status: $STATUS_OUT"
+EMPTY_HOME="$TMP/emptyhome"
+rm -rf "$EMPTY_HOME"
+mkdir -p "$EMPTY_HOME"
+UNKNOWN_OUT="$(HOME="$EMPTY_HOME" WETYPE_SKIP_PGREP=1 "$ROOT/scripts/wetype-mode" status || true)"
+if [[ "$UNKNOWN_OUT" != "unknown" ]]; then
+  echo "FAIL wetype-mode status (missing): expected unknown, got '$UNKNOWN_OUT'" >&2
+  exit 1
+fi
+echo "ok wetype-mode status (missing): $UNKNOWN_OUT"
 
 echo
 echo "--- WeTypeSwitch.log（末尾）---"

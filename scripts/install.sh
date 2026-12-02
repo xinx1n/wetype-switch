@@ -183,6 +183,7 @@ cat <<'EOF'
 6. 其他工具想直接指定中/英文（例如切到终端自动英文）：
    wetype-mode english
    wetype-mode chinese
+   wetype-mode status   查询当前状态
 
    install.sh 已把它装到 /usr/local/bin，与仓库位置无关；
    不需要命令行工具的工具也可以直接写命令文件，详见 README。
