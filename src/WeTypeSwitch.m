@@ -481,8 +481,11 @@ static void wtWriteState(BOOL ascii) {
     }
     fprintf(file, "%s\n", ascii ? "english" : "chinese");
     fclose(file);
-    rename(temporary, gStatePath);
-    gStateASCII = (int)ascii;
+    if (rename(temporary, gStatePath) == 0) {
+        gStateASCII = (int)ascii;
+    } else {
+        unlink(temporary);
+    }
 }
 
 static void wtApplyExternalMode(BOOL ascii) {

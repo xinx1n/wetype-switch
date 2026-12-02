@@ -22,8 +22,10 @@ case "$MODE" in
 esac
 
 DIR="$HOME/Library/Application Support/WeTypeSwitch"
-mkdir -p "$DIR"
+STATE_DIR="$DIR/state"
+mkdir -p "$STATE_DIR"
 
-TMP="$DIR/.command.$$"
+TMP="$STATE_DIR/.command.$$"
+trap 'rm -f "$TMP"' EXIT
 printf '%s\n' "$MODE" > "$TMP"
 mv "$TMP" "$DIR/command"

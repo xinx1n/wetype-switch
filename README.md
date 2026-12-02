@@ -121,7 +121,7 @@ wetype-mode chinese   # 切到中文（支持 chinese / zh / cn / 0）
 wetype-mode status    # 查询当前状态（输出 english / chinese / unknown）
 ```
 
-`status` 会校验补丁版微信输入法进程（`WeType.real`）存活并读取状态文件；补丁未加载、已回滚或微信输入法尚未启动时向标准输出打印 `unknown` 并返回退出码 `1`。
+`status` 会校验补丁版微信输入法进程（`WeType.real`）存活并读取状态文件；补丁未加载、已回滚、微信输入法尚未启动，或刚启动还没产生过按键事件时，向标准输出打印 `unknown` 并返回退出码 `1`。
 
 > [!TIP]
 > Hammerspoon、Karabiner、Raycast 等 GUI 工具默认的 `PATH` 通常不包含 `/usr/local/bin`，在外部工具中调用时请使用完整路径 `/usr/local/bin/wetype-mode`。如需自定义安装路径，可在执行 `install.sh` / `rollback.sh` 时传入 `WETYPE_CLI=/path/to/wetype-mode`。
@@ -157,7 +157,7 @@ end):start()
 - **支持内容**（不区分大小写，忽略首尾空白）：
   - 英文：`english`、`en`、`1`
   - 中文：`chinese`、`zh`、`0`
-- **原子写入**：补丁监听的是 `WeTypeSwitch` 目录的 vnode 事件，直接写文件时请先写同目录临时文件再 `mv` / rename 覆盖 `command`（与 `wetype-mode` 一致），避免原地覆盖文件内容导致不触发监听。
+- **原子写入**：补丁监听的是 `WeTypeSwitch` 目录的 vnode 事件。直接写文件时，请先把内容写进同一卷的临时文件（例如 `state/.command.$$`，不要放在被监听的目录里），再 `mv` / rename 覆盖 `command`；这样既不会读到半截内容，也不会因为临时文件出现而提前触发一次旧命令。
 
 **行为与边界：**
 - **幂等**：当前已是目标模式时不执行切换。

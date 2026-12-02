@@ -176,7 +176,7 @@ dylib 启动时按顺序找配置：
 配套命令行工具 `scripts/wetype-mode`：
 
 - `install.sh` 默认安装到 `/usr/local/bin/wetype-mode`（可通过 `WETYPE_CLI` 覆盖），`rollback.sh` 同步移除。
-- 接受 `chinese|zh|cn|0` 和 `english|en|1`，先写同目录 `.command.$$` 再 `mv` 到 `command`，保证触发目录 vnode 事件且避免读取到半截内容。
+- 接受 `chinese|zh|cn|0` 和 `english|en|1`，先写 `state/.command.$$` 再 `mv` 到 `command`：既保证同一卷上的原子替换，又不会因为临时文件出现在被监听的目录里而提前触发一次旧命令。
 - `wetype-mode status` 先检查 `WeType.real` 进程存活再读 `state/mode`，输出 `chinese` / `english`；进程未运行或文件不存在时向 stdout 输出 `unknown` 并返回 `1`。
 
 ## 诊断日志
