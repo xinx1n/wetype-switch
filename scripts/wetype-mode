@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODE="${1:-}"
+case "$MODE" in
+  chinese|zh|cn|0) MODE=chinese ;;
+  english|en|1) MODE=english ;;
+  *)
+    echo "用法：$(basename "$0") chinese|english" >&2
+    exit 2
+    ;;
+esac
+
+DIR="$HOME/Library/Application Support/WeTypeSwitch"
+mkdir -p "$DIR"
+
+TMP="$DIR/.command.$$"
+printf '%s\n' "$MODE" > "$TMP"
+mv "$TMP" "$DIR/command"

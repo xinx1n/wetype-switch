@@ -7,6 +7,7 @@
 #include <mach-o/nlist.h>
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdarg.h>
@@ -47,6 +48,9 @@ static void *gWeakLoadStrong = NULL;
 static void *gSwiftRelease = NULL;
 static IMP gOriginalHandleEvent = NULL;
 static BOOL gSwizzled = NO;
+static __weak id gLastController = nil;
+static dispatch_source_t gCommandSource = NULL;
+static char gCommandPath[PATH_MAX] = {0};
 
 static int32_t gChineseKeyCode = 56;
 static int32_t gEnglishKeyCode = 60;
@@ -460,6 +464,103 @@ static BOOL wtToggleMode(id controller) {
     return YES;
 }
 
+static void wtApplyExternalMode(BOOL ascii) {
+    BOOL current = NO;
+    if (!wtReadASCIIMode(&current)) {
+        wtLog(@"command: cannot read current mode");
+        return;
+    }
+    if (current == ascii) {
+        wtLog(@"command: already %s", ascii ? "english" : "chinese");
+        return;
+    }
+    BOOL toggled = wtToggleMode(gLastController);
+    BOOL final = NO;
+    BOOL haveFinal = wtReadASCIIMode(&final);
+    wtLog(@"command: target=%d toggled=%d final=%d", ascii, toggled,
+          haveFinal ? final : -1);
+}
+
+static void wtHandleCommandFile(void) {
+    if (gCommandPath[0] == '\0') {
+        return;
+    }
+    FILE *file = fopen(gCommandPath, "r");
+    if (file == NULL) {
+        return;
+    }
+    char buffer[32] = {0};
+    char *line = fgets(buffer, sizeof(buffer), file);
+    fclose(file);
+    if (line == NULL) {
+        return;
+    }
+    char *value = wtTrim(buffer);
+    for (char *p = value; *p != '\0'; p++) {
+        if (*p >= 'A' && *p <= 'Z') {
+            *p = (char)(*p - 'A' + 'a');
+        }
+    }
+    if (strcmp(value, "english") == 0 || strcmp(value, "en") == 0 ||
+        strcmp(value, "1") == 0) {
+        wtApplyExternalMode(YES);
+    } else if (strcmp(value, "chinese") == 0 || strcmp(value, "zh") == 0 ||
+               strcmp(value, "0") == 0) {
+        wtApplyExternalMode(NO);
+    } else {
+        wtLog(@"command: unknown \"%s\"", value);
+    }
+}
+
+static void wtStartCommandWatcher(void) {
+    if (gCommandSource != NULL) {
+        return;
+    }
+    const char *home = getenv("HOME");
+    if (home == NULL || home[0] == '\0') {
+        struct passwd *pw = getpwuid(getuid());
+        home = pw != NULL ? pw->pw_dir : NULL;
+    }
+    if (home == NULL || home[0] == '\0') {
+        return;
+    }
+    char directory[PATH_MAX];
+    char library[PATH_MAX];
+    char support[PATH_MAX];
+    snprintf(library, sizeof(library), "%s/Library", home);
+    mkdir(library, 0755);
+    snprintf(support, sizeof(support), "%s/Library/Application Support", home);
+    mkdir(support, 0755);
+    snprintf(directory, sizeof(directory),
+             "%s/Library/Application Support/WeTypeSwitch", home);
+    mkdir(directory, 0755);
+    snprintf(gCommandPath, sizeof(gCommandPath), "%s/command", directory);
+
+    int descriptor = open(directory, O_EVTONLY);
+    if (descriptor < 0) {
+        wtLog(@"command: watch unavailable");
+        return;
+    }
+    dispatch_source_t source = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)descriptor,
+        DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_RENAME |
+            DISPATCH_VNODE_DELETE,
+        dispatch_get_main_queue());
+    if (source == NULL) {
+        close(descriptor);
+        return;
+    }
+    dispatch_source_set_event_handler(source, ^{
+        wtHandleCommandFile();
+    });
+    dispatch_source_set_cancel_handler(source, ^{
+        close(descriptor);
+    });
+    dispatch_resume(source);
+    gCommandSource = source;
+    wtLog(@"command: watching %s", gCommandPath);
+}
+
 typedef void (__attribute__((swiftcall)) *WTShowInputModeTipsFn)(
     uintptr_t sessionID, uint8_t type, uint8_t isASCIIMode);
 
@@ -579,6 +680,7 @@ static BOOL wtHandleEvent(id self, SEL command, NSEvent *event, id client) {
     if (gOriginalHandleEvent == NULL) {
         return NO;
     }
+    gLastController = self;
     BOOL (*original)(id, SEL, NSEvent *, id) =
         (BOOL (*)(id, SEL, NSEvent *, id))gOriginalHandleEvent;
 
@@ -774,6 +876,7 @@ static void wtSetup(void) {
     gSwizzled = YES;
 
     wtLog(@"swizzled %@", NSStringFromClass(controllerClass));
+    wtStartCommandWatcher();
 }
 
 __attribute__((constructor)) static void wtInitialize(void) {

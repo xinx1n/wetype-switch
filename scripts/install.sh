@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${WETYPE_APP:-/Library/Input Methods/WeType.app}"
+CLI_PATH="${WETYPE_CLI:-/usr/local/bin/wetype-mode}"
 BUILD="$ROOT/build/WeType.app"
 
 run_as_original_user() {
@@ -96,6 +97,12 @@ echo "签名校验通过。"
 
 xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
 
+if [[ -z "${WETYPE_APP:-}" || -n "${WETYPE_CLI:-}" ]]; then
+  echo "正在安装命令行工具..."
+  mkdir -p "$(dirname "$CLI_PATH")"
+  install -m 755 "$ROOT/scripts/wetype-mode" "$CLI_PATH"
+fi
+
 USER_HOME="$(run_as_original_user printenv HOME 2>/dev/null || true)"
 if [[ -n "$USER_HOME" ]]; then
   CONFIG_DIR="$USER_HOME/Library/Application Support/WeTypeSwitch"
@@ -129,6 +136,10 @@ echo "安装完成。"
 echo
 echo "安装位置：$TARGET"
 echo "版本：$TARGET_VERSION ($TARGET_BUILD)"
+if [[ -z "${WETYPE_APP:-}" || -n "${WETYPE_CLI:-}" ]]; then
+  echo "命令行工具：$CLI_PATH"
+  echo "            （用法：$(basename "$CLI_PATH") chinese|english）"
+fi
 if [[ -n "${CONFIG_FILE:-}" ]]; then
   echo "快捷键配置：$CONFIG_FILE"
   echo "当前快捷键：chinese = ${CURRENT_CHINESE:-left_shift}, english = ${CURRENT_ENGLISH:-right_shift}"
@@ -168,6 +179,13 @@ cat <<'EOF'
    ./scripts/set-keys.sh reset               恢复仓库默认配置（当前是左右 Shift）
 
    也可以直接编辑上面打印的 WeTypeSwitch.conf，保存后切换一次输入法。
+
+6. 其他工具想直接指定中/英文（例如切到终端自动英文）：
+   wetype-mode english
+   wetype-mode chinese
+
+   install.sh 已把它装到 /usr/local/bin，与仓库位置无关；
+   不需要命令行工具的工具也可以直接写命令文件，详见 README。
 
 回滚命令：
    sudo ./scripts/rollback.sh

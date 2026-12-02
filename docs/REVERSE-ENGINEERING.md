@@ -6,8 +6,9 @@
 
 微信输入法对外只提供「使用 shift 切换中英文」这一个 toggle。我们需要：
 
-- 左 Shift 单击 → `isASCIIMode = false`（中文）
-- 右 Shift 单击 → `isASCIIMode = true`（英文）
+- 左 Shift 单击（或自定义键位）→ `isASCIIMode = false`（中文）
+- 右 Shift 单击（或自定义键位）→ `isASCIIMode = true`（英文）
+- 外部命令 / 脚本可直接指定中文或英文模式（`wetype-mode` / 命令文件）
 
 并且保持在同一个输入法进程内，不切换系统输入源。
 
@@ -71,18 +72,18 @@
 | `_$s6WeType15InputControllerC8_session...vpWvd` | `_session` 字段偏移（文件初始 `56`，本机运行时 `64`，**weak**） |
 | `_$s6WeType15InputControllerC8isActiveSbvpWvd` | `isActive` 字段偏移（文件初始 `81`，本机运行时 `89`） |
 | `_$s6WeType12InputSessionC9sessionIDSuvpWvd` | `sessionID` 字段偏移（`16 / 0x10`） |
+| `_$s6WeType5ToastC17showInputModeTips...` | 光标处的「中 / 英」提示 |
+| `_$s6WeType7WindowsV10cursorRect...` | 根据 `sessionID` 取光标矩形 |
 
 > `vpWvd` 是 `__DATA` 里的一个可写全局变量，不是编译期常量。`InputController` 继承系统的 `IMKInputController`，Swift 运行时会在加载镜像时按当前系统里父类的实际大小重算这些偏移。所以文件里读到的是编译时的初始值（如 `_session=56`），进程里实际使用的是调整后的值（本机 macOS 上 `_session=64`、`isActive=89`）。
 >
 > 这也是本项目坚持在运行时解析字段偏移、而不是写死数字的原因。日志里的 `sessionOffset=64`、`isActiveOffset=89` 就是真实生效的值。
-| `_$s6WeType5ToastC17showInputModeTips...` | 光标处的「中 / 英」提示 |
-| `_$s6WeType7WindowsV10cursorRect...` | 根据 `sessionID` 取光标矩形 |
 
 ## 事件链路
 
 - `InputController.recognizedEvents:` 返回 `0x1402`，包含 `flagsChanged`、`keyDown` 和鼠标按下。
 - 原生 `_handleShiftSwitch` 不区分左右 Shift，最后走 toggle。
-- 补丁在 `handleEvent` 返回后读取 `GlobalSetting.isASCIIMode`，和目标不一致时调用 `-[InputController changeInputMode]`（内部转到 `AppDelegate.changeInputMode`，读的也是 `GlobalSetting + 0x38`）。
+- 补丁在 `handleEvent` 入口用 `__weak id gLastController` 记录最近一次收到事件的 `InputController`（供外部命令通道复用），返回后读取 `GlobalSetting.isASCIIMode`，和目标不一致时调用 `-[InputController changeInputMode]`（内部转到 `AppDelegate.changeInputMode`，读的也是 `GlobalSetting + 0x38`）。
 
 补丁的按键判定：
 
@@ -148,6 +149,33 @@ dylib 启动时按顺序找配置：
 
 安装后的改键入口是 `scripts/set-keys.sh`：它写入用户配置、结束旧的微信输入法进程，配置在下次启动时生效。
 
+## 外部命令通道
+
+为了让外部工具（如 Hammerspoon、编辑器或终端切换脚本）不依赖模拟按键或切换系统输入源就能直接指定中/英文，dylib 在 `wtSetup()` 完成 swizzle 后调用 `wtStartCommandWatcher()` 启动文件监听。该通道复用既有的 `GlobalSetting.isASCIIMode` 与 `changeInputMode`，**不引入新的微信输入法内部符号依赖**。
+
+实现流程：
+
+1. 确保 `~/Library/Application Support/WeTypeSwitch` 目录存在，并以 `O_EVTONLY` 打开目录描述符。
+2. 创建 `DISPATCH_SOURCE_TYPE_VNODE`（监听 `WRITE | EXTEND | RENAME | DELETE`），回调派发到主队列 `dispatch_get_main_queue()`，确保与 AppKit / IMKit 状态读写同线程。
+3. 监听目录而非单文件本身，是因为 `command` 文件初始可能不存在，且推荐通过临时文件 + `mv` 原子替换；监听目录可以避免文件重建/换 inode 后监听失效。
+4. 触发后 `wtHandleCommandFile()` 读取 `~/Library/Application Support/WeTypeSwitch/command` 首行（最多 31 字节），去首尾空白并转小写：
+   - `english` / `en` / `1` → `wtApplyExternalMode(YES)`
+   - `chinese` / `zh` / `0` → `wtApplyExternalMode(NO)`
+   - 其它值记录 `command: unknown "..."`
+5. `wtApplyExternalMode()` 先读 `GlobalSetting.isASCIIMode`：若已是目标模式，记录 `command: already ...` 后返回；否则调用 `wtToggleMode(gLastController)`。
+   - `gLastController` 采用 `__weak` 避免持有已释放的 `InputController`；若为 `nil` 或不响应 `changeInputMode`，`wtToggleMode` 自动回退到 `[NSApp delegate]`。
+   - 外部命令切换不主动调用 `Toast.showInputModeTips`，保持静默切换。
+
+设计取舍与边界：
+
+- `wtStartCommandWatcher()` 仅响应启动后的目录事件，不会在进程刚启动时补执行旧的 `command` 文件。
+- `wtHandleCommandFile()` 读取后不会删除或清空 `command`；由于配置 `WeTypeSwitch.conf` 也在同一目录下，若目录内其它文件发生变更，会再次触发回调并重读现有 `command`。
+
+配套命令行工具 `scripts/wetype-mode`：
+
+- `install.sh` 默认安装到 `/usr/local/bin/wetype-mode`（可通过 `WETYPE_CLI` 覆盖），`rollback.sh` 同步移除。
+- 接受 `chinese|zh|cn|0` 和 `english|en|1`，先写同目录 `.command.$$` 再 `mv` 到 `command`，保证触发目录 vnode 事件且避免读取到半截内容。
+
 ## 诊断日志
 
 每次有效按键：
@@ -161,6 +189,14 @@ tip key=56 ascii=0 shown=1
 - `raw` 是 weak 字段里的旁表指针，`session` 是 `swift_weakLoadStrong` 之后的真实对象。
 - `cursor` 为 `(0,0,0,0)`：`sessionID` 不在缓存里，或 `active=0`。
 - `cursor` 正常但没有提示框：继续查 `ToastWindow.show`（窗口层级、节流）。
+
+外部命令通道日志：
+
+```text
+command: watching /Users/<you>/Library/Application Support/WeTypeSwitch/command
+command: target=1 toggled=1 final=1
+command: already english
+```
 
 日志超过 4 MB 时在进程内轮转：当前文件改名为 `WeTypeSwitch.log.1`，再重新打开新文件，因此最多保留两份。
 
@@ -195,7 +231,7 @@ lldb -b \
 
 - 用汇编别名模拟补丁需要的 Swift 符号（`GlobalSetting`、`InputSession`、`Toast`、`cursorRect`）。
 - 用 `swift_weakLoadStrong` / `swift_release` 的 mock 代替 Swift 运行时。
-- 覆盖 10 个场景：左/右 Shift、重复按键、原生 toggle 同时开启、Shift+按键、Shift+点击、Shift+Command、自定义按键、非修饰键触发。
+- 覆盖四组行为测试：默认键位（左/右 Shift、重复按键、原生 toggle 并存、Shift+按键/点击/Command）、自定义修饰键（`custom`）、非修饰键（`keydown`），以及外部命令文件切换（`command`：原子写入 `english` / `chinese` 并驱动 RunLoop 验证）。
 - 还会走一遍 `wrapper → WeType.real → dylib` 的真实启动形态。
 
 这是 mock 测试，只验证补丁逻辑和符号接线，不代表真实 WeType 的 Toast 一定上屏；真机验证仍需安装后看日志。

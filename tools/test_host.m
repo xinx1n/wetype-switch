@@ -275,6 +275,43 @@ int main(int argc, char **argv) {
             return 0;
         }
 
+        if (strcmp(mode, "command") == 0) {
+            gNativeToggle = NO;
+            gSetting->isASCIIMode = 0;
+            [controller handleEvent:keyEvent(0, 0) client:nil];
+            NSString *home =
+                [[NSProcessInfo processInfo] environment][@"HOME"];
+            NSString *directory = [home
+                stringByAppendingPathComponent:
+                    @"Library/Application Support/WeTypeSwitch"];
+            [[NSFileManager defaultManager] createDirectoryAtPath:directory
+                                     withIntermediateDirectories:YES
+                                                      attributes:nil
+                                                           error:NULL];
+            NSString *path =
+                [directory stringByAppendingPathComponent:@"command"];
+            [@"english\n" writeToFile:path
+                          atomically:YES
+                            encoding:NSUTF8StringEncoding
+                               error:NULL];
+            [[NSRunLoop currentRunLoop]
+                runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
+            expectMode(YES, "command: english");
+            [@"chinese\n" writeToFile:path
+                          atomically:YES
+                            encoding:NSUTF8StringEncoding
+                               error:NULL];
+            [[NSRunLoop currentRunLoop]
+                runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
+            expectMode(NO, "command: chinese");
+            if (gFailures != 0) {
+                fprintf(stderr, "%d test(s) failed\n", gFailures);
+                return 1;
+            }
+            printf("behavior(command): OK\n");
+            return 0;
+        }
+
         gNativeToggle = NO;
         gSetting->isASCIIMode = 0;
         tap(controller, 60);

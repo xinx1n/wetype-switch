@@ -44,6 +44,12 @@ WETYPESWITCH_CONFIG="$CUSTOM_CONF" WETYPESWITCH_LOG="$TMP/custom.log" \
   DYLD_INSERT_LIBRARIES="$DYLIB" "$TMP/host" custom
 WETYPESWITCH_CONFIG="$KEYDOWN_CONF" WETYPESWITCH_LOG="$TMP/keydown.log" \
   DYLD_INSERT_LIBRARIES="$DYLIB" "$TMP/host" keydown
+CMD_HOME="$TMP/cmdhome"
+rm -rf "$CMD_HOME"
+mkdir -p "$CMD_HOME"
+HOME="$CMD_HOME" WETYPESWITCH_CONFIG="$DEFAULT_CONF" \
+  WETYPESWITCH_LOG="$TMP/command.log" \
+  DYLD_INSERT_LIBRARIES="$DYLIB" "$TMP/host" command
 
 echo
 echo "--- WeTypeSwitch.log（末尾）---"

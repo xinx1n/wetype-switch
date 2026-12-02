@@ -13,7 +13,7 @@
 ![WeType](https://img.shields.io/badge/WeType-3.0.0%20%28670%29-07C160)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-[快速开始](#快速开始) · [自定义快捷键](#自定义快捷键) · [改动与安全](#改动与安全) · [工作原理](#工作原理) · [回滚与卸载](#回滚与卸载) · [升级](#微信输入法升级后) · [排错](#排错指南)
+[快速开始](#快速开始) · [自定义快捷键](#自定义快捷键) · [命令行与外部联动](#命令行与外部联动) · [改动与安全](#改动与安全) · [工作原理](#工作原理) · [回滚与卸载](#回滚与卸载) · [升级](#微信输入法升级后) · [排错](#排错指南)
 
 </div>
 
@@ -35,6 +35,7 @@
 - **状态不翻转**：当前已是目标模式时，再次按键不会翻转，但仍会触发微信输入法原生的「中 / 英」光标提示框（非外挂浮层）。
 - **不干扰组合键**：修饰键仅在单击松开时生效，`Shift + 字母 / 快捷键 / 鼠标点击` 照常使用。
 - **自由改键**：支持绑定 Caps Lock、Option、Command、F1–F20 等键位，也支持仅启用单侧切换。
+- **外部脚本联动**：提供 `wetype-mode` 命令行工具与命令文件接口，可配合 Hammerspoon、编辑器或终端在切换应用时自动切中英文。
 
 ---
 
@@ -55,7 +56,7 @@ cd wetype-switch
 ./scripts/fetch.sh          # 备份本机官方 WeType.app 到 original/
 ./scripts/build.sh          # 符号预检 → 编译 → 注入 → ad-hoc 重签名到 build/
 ./scripts/smoke.sh          # （可选）在 mock 宿主环境中运行行为测试
-sudo ./scripts/install.sh   # 安装到 /Library/Input Methods/WeType.app
+sudo ./scripts/install.sh   # 安装到 /Library/Input Methods/WeType.app 与 /usr/local/bin/wetype-mode
 ```
 
 ### 安装后必做
@@ -106,9 +107,65 @@ english = right_shift
 
 ---
 
+## 命令行与外部联动
+
+除键盘快捷键外，WeTypeSwitch 也提供外部绝对切换接口，适合与自动化工具联动（如切到终端 / IDE 自动切英文、Vim 退出插入模式切英文、切回聊天软件切中文），全程不切换系统输入源、不模拟按键。
+
+### 方式一：`wetype-mode` 命令行工具
+
+`sudo ./scripts/install.sh` 会自动安装到 `/usr/local/bin/wetype-mode`（独立于仓库目录，回滚时自动移除）：
+
+```bash
+wetype-mode english   # 切到英文（支持 english / en / 1）
+wetype-mode chinese   # 切到中文（支持 chinese / zh / cn / 0）
+```
+
+> [!TIP]
+> Hammerspoon、Karabiner、Raycast 等 GUI 工具默认的 `PATH` 通常不包含 `/usr/local/bin`，在外部工具中调用时请使用完整路径 `/usr/local/bin/wetype-mode`。如需自定义安装路径，可在执行 `install.sh` / `rollback.sh` 时传入 `WETYPE_CLI=/path/to/wetype-mode`。
+
+<details>
+<summary>示例：在 Hammerspoon 中按应用自动切换中英文</summary>
+
+```lua
+local englishApps = {
+  ["com.googlecode.iterm2"] = true,
+  ["com.apple.Terminal"] = true,
+  ["com.microsoft.VSCode"] = true,
+}
+
+hs.application.watcher.new(function(_, eventType, app)
+  if eventType == hs.application.watcher.activated and app then
+    local mode = englishApps[app:bundleID()] and "english" or "chinese"
+    hs.task.new("/usr/local/bin/wetype-mode", nil, { mode }):start()
+  end
+end):start()
+```
+
+</details>
+
+### 方式二：直接写入命令文件
+
+对于不希望派生子进程的工具，可直接写入命令文件触发切换：
+
+```text
+~/Library/Application Support/WeTypeSwitch/command
+```
+
+- **支持内容**（不区分大小写，忽略首尾空白）：
+  - 英文：`english`、`en`、`1`
+  - 中文：`chinese`、`zh`、`0`
+- **原子写入**：补丁监听的是 `WeTypeSwitch` 目录的 vnode 事件，直接写文件时请先写同目录临时文件再 `mv` / rename 覆盖 `command`（与 `wetype-mode` 一致），避免原地覆盖文件内容导致不触发监听。
+
+**行为与边界：**
+- **幂等**：当前已是目标模式时不执行切换。
+- **静默**：外部命令触发时不会弹出光标处的「中 / 英」提示框，避免切换窗口时频繁弹窗干扰。
+- **进程前提**：需微信输入法进程已运行（登录后至少激活过一次）；进程未启动前写入的命令不会在后续启动时补执行。
+
+---
+
 ## 改动与安全
 
-**安全边界**：补丁本身完全离线，无任何网络代码；不读写用户词典、词库、输入历史或任何数据库（`fetch.sh` 仅复制 `WeType.app` 本体）；本地日志不记录输入文字；无需关闭 SIP，也无需「辅助功能」或「输入监控」权限。
+**安全边界**：补丁本身完全离线，无任何网络代码或跨进程端口；不读写用户词典、词库、输入历史或任何数据库（`fetch.sh` 仅复制 `WeType.app` 本体）；命令文件监听仅解析 `chinese` / `english` 等模式关键字，不执行任何外部命令；本地日志不记录输入文字；无需关闭 SIP，也无需「辅助功能」或「输入监控」权限。
 
 **系统改动清单（版本一致时可一键回滚）：**
 
@@ -118,9 +175,11 @@ english = right_shift
 | `/Library/Input Methods/WeType.app/Contents/MacOS/WeType.real` | 官方原二进制重命名保留，未修改 | 同上 |
 | `/Library/Input Methods/WeType.app/Contents/MacOS/WeTypeSwitch.dylib` | 注入的核心动态库 | 同上 |
 | `/Library/Input Methods/WeType.app/Contents/Resources/WeTypeSwitch.conf` | 内置兜底配置（用户配置不存在时生效） | 同上 |
+| `/usr/local/bin/wetype-mode` | 命令行切换工具（`install.sh` 安装） | 同上 |
 | `WeType.app` 整体 | 本地 ad-hoc 重签名 | 同上 |
-| `com.tencent.inputmethod.wetype`、`com.tencent.WeTypeSettings` 等偏好 | 关闭 Sparkle 自动更新，防止补丁被静默覆盖 | `defaults write` 改回 |
+| `com.tencent.inputmethod.wetype` / `com.tencent.WeTypeSettings` 偏好 | `install.sh` 通过 `defaults write` 关闭 Sparkle 自动更新（`SUEnableAutomaticChecks` / `SUAutomaticallyUpdate`），防止补丁被静默覆盖 | 同上（`defaults delete` 恢复默认） |
 | `~/Library/Application Support/WeTypeSwitch/WeTypeSwitch.conf` | 你的个人键位配置（已存在则不覆盖） | 手动删除 |
+| `~/Library/Application Support/WeTypeSwitch/command` | 外部联动命令文件（使用 `wetype-mode` 或外部写入时生成） | 手动删除 |
 | `~/Library/Logs/WeTypeSwitch.log*` | 运行调试日志 | 手动删除 |
 
 ---
@@ -133,12 +192,13 @@ english = right_shift
                     ▼
                 WeType.real (腾讯官方原二进制)
                     │  加载 WeTypeSwitch.dylib
-                    ▼
-                Swizzle -[InputController handleEvent:client:]
-                    ├─ 识别绑定键单击
-                    ├─ 读取 GlobalSetting.isASCIIMode
-                    ├─ 状态不符 ──▶ 调用原生 changeInputMode
-                    └─ 调用原生 Toast.showInputModeTips 显示「中 / 英」
+                    ├─ Swizzle -[InputController handleEvent:client:]
+                    │   ├─ 识别绑定键单击
+                    │   ├─ 读取 GlobalSetting.isASCIIMode
+                    │   ├─ 状态不符 ──▶ 调用原生 changeInputMode
+                    │   └─ 调用原生 Toast.showInputModeTips 显示「中 / 英」
+                    └─ 监听 ~/Library/Application Support/WeTypeSwitch/command
+                        └─ 收到 wetype-mode / 外部写入 ──▶ 状态不符时调用原生 changeInputMode
 ```
 
 - **无硬编码地址**：符号与字段偏移均在运行时从主二进制 `LC_SYMTAB` 动态解析。
@@ -159,7 +219,7 @@ english = right_shift
 sudo ./scripts/rollback.sh
 ```
 
-脚本会清理注入文件，并用 `original/` 中的官方备份覆盖还原。
+脚本会清理注入文件、移除 `/usr/local/bin/wetype-mode`、恢复自动更新偏好，并用 `original/` 中的官方备份覆盖还原。
 
 ### 彻底卸载
 
@@ -201,6 +261,7 @@ tail -f ~/Library/Logs/WeTypeSwitch.log
 | 按键无反应 | 检查日志是否有 `key key=`；若无，说明按键未进入微信输入法，排查其他按键拦截工具（如 Karabiner）或键名拼写 |
 | 按一下切两次 / 闪烁 | 微信输入法设置里的「使用 shift 切换中英文」未关闭 |
 | 切换正常但无提示框 | 检查日志中 `cursor` 是否为 `(0,0,0,0)`；若是，说明系统未返回光标坐标，欢迎附三行日志提 Issue |
+| `wetype-mode` / 命令文件无反应 | 检查日志是否有 `command: watching` 与 `command:` 记录；确认微信输入法进程已运行；若直接写文件，确认采用原子替换（先写临时文件再 `mv`） |
 | 升级后失效 | 官方升级覆盖了 App，重新执行 `fetch` → `build` → `install` |
 | `preflight.sh` 报错 | 新版微信输入法变更了内部符号，需参考 `docs/REVERSE-ENGINEERING.md` 适配 |
 
@@ -224,6 +285,21 @@ tip key=60 ascii=1 shown=1
 | `active` | 输入法当时是否处于激活状态 |
 | `cursor` | 系统返回的光标矩形，用于定位提示框 |
 
+外部命令触发时会输出 `command:` 日志：
+
+```text
+command: watching /Users/<you>/Library/Application Support/WeTypeSwitch/command
+command: target=1 toggled=1 final=1
+command: already english
+```
+
+| 日志 | 含义 |
+| --- | --- |
+| `command: watching ...` | 补丁启动时成功建立目录监听（失败时会记录 `command: watch unavailable`） |
+| `command: target=1 toggled=1 final=1` | 执行了一次外部模式切换（`toggled=0` 表示当前无可用 `InputController` / `NSApp.delegate`） |
+| `command: already english` / `chinese` | 当前已是目标模式，跳过切换 |
+| `command: unknown "..."` | 命令文件内容无法识别 |
+
 </details>
 
 <details>
@@ -238,9 +314,10 @@ scripts/fetch.sh             备份本机官方 App 到 original/
 scripts/preflight.sh         符号 / 方法 / 字段存在性预检
 scripts/build.sh             universal 构建 + ad-hoc 重签名到 build/
 scripts/smoke.sh             mock 宿主环境行为测试
-scripts/install.sh           安装到 /Library/Input Methods
+scripts/install.sh           安装到 /Library/Input Methods 与 /usr/local/bin/wetype-mode
 scripts/set-keys.sh          安装后修改快捷键
-scripts/rollback.sh          恢复官方 App
+scripts/wetype-mode          外部命令行中英切换工具
+scripts/rollback.sh          恢复官方 App 并移除 wetype-mode
 tools/                       符号检查与测试辅助源码
 ```
 
@@ -252,7 +329,7 @@ tools/                       符号检查与测试辅助源码
 
 ## 已知限制
 
-- 仅在微信输入法为当前激活输入法时生效，切到其他输入法后不会拦截按键。
+- 快捷键仅在微信输入法为当前激活输入法时生效，切到其他输入法后不会拦截按键；`wetype-mode` / 命令文件需微信输入法进程已运行，且为静默切换（不弹提示框）。
 - 依赖微信输入法内部符号与字段偏移，大版本更新可能失效。
 - 采用本地 ad-hoc 重签名，代码签名身份与官方不同。
 - 仅处理中/英文模式切换，不涉及简繁、全半角等其他状态。

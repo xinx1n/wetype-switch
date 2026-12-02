@@ -3,7 +3,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${WETYPE_APP:-/Library/Input Methods/WeType.app}"
+CLI_PATH="${WETYPE_CLI:-/usr/local/bin/wetype-mode}"
 SOURCE="$ROOT/original/WeType.app"
+
+run_as_original_user() {
+  if [[ "${EUID:-$(id -u)}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+    sudo -u "$SUDO_USER" "$@"
+  else
+    "$@"
+  fi
+}
 
 if [[ ! -d "$SOURCE" ]]; then
   echo "缺少官方备份：$SOURCE" >&2
@@ -50,4 +59,17 @@ echo "正在恢复官方版本..."
 ditto "$SOURCE/" "$TARGET/"
 
 codesign --verify --deep --strict "$TARGET"
+if [[ -z "${WETYPE_APP:-}" || -n "${WETYPE_CLI:-}" ]]; then
+  rm -f "$CLI_PATH"
+  echo "已移除命令行工具：$CLI_PATH"
+fi
+if [[ -z "${WETYPE_APP:-}" ]]; then
+  run_as_original_user defaults delete com.tencent.inputmethod.wetype \
+    SUEnableAutomaticChecks 2>/dev/null || true
+  run_as_original_user defaults delete com.tencent.inputmethod.wetype \
+    SUAutomaticallyUpdate 2>/dev/null || true
+  run_as_original_user defaults delete com.tencent.WeTypeSettings \
+    SUEnableAutomaticChecks 2>/dev/null || true
+  echo "已恢复微信输入法自动更新偏好。"
+fi
 echo "已回滚：$TARGET"
