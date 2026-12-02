@@ -6,7 +6,7 @@ STATE="$HOME/Library/Application Support/WeTypeSwitch/state/mode"
 MODE="${1:-status}"
 case "$MODE" in
   status)
-    if [[ -r "$STATE" ]] && { [[ -n "${WETYPE_SKIP_PGREP:-}" ]] || pgrep -x WeType.real >/dev/null 2>&1; }; then
+    if [[ -r "$STATE" ]] && { [[ -n "${WETYPE_SKIP_PGREP:-}" ]] || pgrep -l -x WeType 2>/dev/null | grep -q ' WeType\.real$'; }; then
       cat "$STATE"
       exit 0
     fi
