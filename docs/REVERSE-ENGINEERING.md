@@ -92,6 +92,7 @@
 | 绑定键按下后原样松开 | 触发 |
 | 按住绑定键时按了其它键 / 点了鼠标 | 本次不触发 |
 | 按住绑定键时又加了 Command / Control / Option | 本次不触发 |
+| 按住超过 0.5 秒，或按下与松开跨了不同 `InputController`（如 `Shift + Space` 全局切终端） | 本次不触发 |
 | 绑定键是 Caps Lock | 每次 `flagsChanged` 触发一次 |
 | 绑定键不是修饰键（如 F13） | `keyDown` 触发，忽略 auto-repeat |
 

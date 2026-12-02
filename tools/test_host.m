@@ -388,6 +388,22 @@ int main(int argc, char **argv) {
         expectMode(NO, "shift plus Command does not switch");
         expectNoTip("shift plus Command does not tip");
 
+        gSetting->isASCIIMode = 0;
+        _TtC6WeType15InputController *otherController =
+            [[_TtC6WeType15InputController alloc] init];
+        otherController->_session = session;
+        [controller handleEvent:flagsEvent(60, YES) client:nil];
+        [otherController handleEvent:flagsEvent(60, NO) client:nil];
+        expectMode(NO, "cross-controller shift release does not switch");
+        expectNoTip("cross-controller shift release does not tip");
+
+        gSetting->isASCIIMode = 0;
+        [controller handleEvent:flagsEvent(60, YES) client:nil];
+        [NSThread sleepForTimeInterval:0.55];
+        [controller handleEvent:flagsEvent(60, NO) client:nil];
+        expectMode(NO, "long-held shift does not switch");
+        expectNoTip("long-held shift does not tip");
+
         if (gFailures != 0) {
             fprintf(stderr, "%d test(s) failed\n", gFailures);
             return 1;

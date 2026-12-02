@@ -60,11 +60,15 @@ static int32_t gEnglishKeyCode = 60;
 static BOOL gTriggerDown = NO;
 static int32_t gTriggerKeyCode = 0;
 static NSEventModifierFlags gTriggerModifierMask = 0;
+static __weak id gTriggerController = nil;
+static NSTimeInterval gTriggerDownTime = 0;
 static BOOL gTriggerUsed = NO;
 static BOOL gPendingValid = NO;
 static BOOL gPendingASCII = NO;
 static int32_t gPendingKeyCode = 0;
 static NSTimeInterval gPendingTime = 0;
+
+#define WT_TRIGGER_MAX_HOLD 0.5
 
 static FILE *gLogFile = NULL;
 static char gLogPath[PATH_MAX] = {0};
@@ -751,19 +755,26 @@ static BOOL wtHandleEvent(id self, SEL command, NSEvent *event, id client) {
                         gTriggerDown = YES;
                         gTriggerKeyCode = keyCode;
                         gTriggerModifierMask = ownMask;
+                        gTriggerController = self;
+                        gTriggerDownTime =
+                            [NSProcessInfo processInfo].systemUptime;
                         gTriggerUsed =
                             wtHasShortcutModifier(event, ownMask);
                     } else {
+                        NSTimeInterval now =
+                            [NSProcessInfo processInfo].systemUptime;
                         if (gTriggerDown && !gTriggerUsed &&
                             gTriggerKeyCode == keyCode &&
+                            gTriggerController == self &&
+                            now - gTriggerDownTime <= WT_TRIGGER_MAX_HOLD &&
                             !wtHasShortcutModifier(event, ownMask)) {
                             gPendingValid = YES;
                             gPendingASCII = ascii;
                             gPendingKeyCode = keyCode;
-                            gPendingTime =
-                                [NSProcessInfo processInfo].systemUptime;
+                            gPendingTime = now;
                         }
                         gTriggerDown = NO;
+                        gTriggerController = nil;
                     }
                 } else if (gTriggerDown &&
                            wtHasShortcutModifier(event,
