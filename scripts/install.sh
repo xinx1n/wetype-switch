@@ -34,7 +34,10 @@ if [[ ! -f "$ROOT/build/entitlements.plist" ]]; then
   echo "请先运行 ./scripts/build.sh" >&2
   exit 1
 fi
-if [[ ! -w "$TARGET/Contents/MacOS" ]]; then
+if [[ ! -w "$TARGET/Contents/MacOS" ||
+      ( -e "$TARGET/Contents/MacOS/WeType" && ! -w "$TARGET/Contents/MacOS/WeType" ) ||
+      ( -e "$TARGET/Contents/MacOS/WeType.real" && ! -w "$TARGET/Contents/MacOS/WeType.real" ) ||
+      ( -e "$TARGET/Contents/MacOS/WeTypeSwitch.dylib" && ! -w "$TARGET/Contents/MacOS/WeTypeSwitch.dylib" ) ]]; then
   echo "没有写入权限：$TARGET/Contents/MacOS" >&2
   echo "请使用：sudo ./scripts/install.sh" >&2
   exit 1
